@@ -1,4 +1,4 @@
-# Multi-Agent Stock Recommendation System with SearXNG
+# Multi-Agent Stock Recommendation System using LangGraph
 
 An intelligent multi-agent system for Indian stock market (NSE) analysis and recommendations, powered by LangChain, LangGraph, and self-hosted SearXNG search.
 
