@@ -182,7 +182,9 @@ Stocks and Recommendations:
 
 ### Stateful Agent with Checkpointing (Production-Ready)
 
-For production use with automatic recovery, resumption, and error handling:
+The `stateful_stock_agent.py` is a production-ready implementation with full state persistence, checkpointing, and error recovery capabilities. Unlike the basic multi-agent demo, this version can pause, resume, and recover from failures automatically.
+
+#### Quick Start
 
 ```bash
 # Start new session
@@ -198,19 +200,94 @@ python stateful_stock_agent.py --list
 python stateful_stock_agent.py --resume {run_id}
 ```
 
-**Key Features:**
+#### Example Output
+
+```
+🆕 New session: tech-stocks-jan-2025
+🆔 Run ID: 998e2545-72e1-42c8-8902-dca4889443eb
+
+================================================================================
+Running: stock_finder_agent
+================================================================================
+✓ stock_finder_agent completed (Step 1/4)
+
+================================================================================
+Running: market_data_agent
+================================================================================
+✓ market_data_agent completed (Step 2/4)
+
+================================================================================
+Running: news_analyst_agent
+================================================================================
+✓ news_analyst_agent completed (Step 3/4)
+
+================================================================================
+Running: price_recommender_agent
+================================================================================
+✓ price_recommender_agent completed (Step 4/4)
+
+✅ Workflow completed!
+📊 Final checkpoint saved
+
+================================================================================
+STOCK RECOMMENDATION ANALYSIS
+================================================================================
+
+1. STOCK SELECTION
+   - Persistent Systems Ltd. (PERSISTENT)
+   - Oracle Financial Services Software Ltd. (OFSS)
+
+2. MARKET DATA ANALYSIS
+   [Price, volume, technical indicators...]
+
+3. NEWS SENTIMENT ANALYSIS
+   [Recent news and sentiment analysis...]
+
+4. TRADING RECOMMENDATIONS
+   Action: Buy
+   Target Price: ₹3,900
+   Reasoning: [Detailed analysis...]
+```
+
+#### Key Features
 
 - ✅ **Automatic Checkpointing**: State saved after each agent completes
 - ✅ **Resumable Workflows**: Continue from any interruption point (network failure, Ctrl+C, errors)
 - ✅ **Error Recovery**: Automatically handles failures and allows continuation
-- ✅ **Session Management**: Named sessions with unique IDs
-- ✅ **Progress Tracking**: See which agents have completed
-- ✅ **State Persistence**: All results saved to disk (JSON checkpoints)
+- ✅ **Session Management**: Named sessions with unique IDs for tracking
+- ✅ **Progress Tracking**: See which agents have completed at any time
+- ✅ **State Persistence**: All results saved to disk (JSON checkpoints in `./checkpoints/`)
+- ✅ **LangChain Object Preservation**: Messages maintain full structure between agents
 
-**Recovery Scenarios:**
+#### Technical Architecture
 
+**State Schema:**
+```python
+class AgentState(TypedDict):
+    run_id: str                      # Unique UUID for this execution
+    session_name: str                # User-friendly name
+    query: str                       # Original query
+    current_step: int                # Progress (0-4)
+    completed_agents: list[str]      # Completed agent names
+    stock_recommendations: str       # Stock Finder result
+    market_data_summary: str         # Market Data result
+    news_analysis: str               # News Analyst result
+    trading_recommendation: str      # Price Recommender result
+    messages: list                   # Full LangChain message history
+    status: str                      # "running", "completed", "failed"
+```
+
+**Checkpoint Flow:**
+1. Agent executes with full message context
+2. Result extracted and stored in state
+3. State serialized to JSON (messages converted for storage)
+4. Checkpoint saved to `./checkpoints/{run_id}.json`
+5. On resume: Messages converted back to LangChain objects
+
+#### Recovery Scenarios
+
+**Scenario 1: Network timeout during market data**
 ```bash
-# Scenario 1: Network timeout during market data
 ✓ Stock Finder completed
 ✓ Checkpoint saved
 ⚠️  Market Data Agent - Network timeout
@@ -218,18 +295,40 @@ python stateful_stock_agent.py --resume {run_id}
 
 # Later, resume exactly where it failed:
 python stateful_stock_agent.py --resume abc123-def456
+# Continues from Market Data Agent
+```
 
-# Scenario 2: User interrupts with Ctrl+C
+**Scenario 2: User interrupts with Ctrl+C**
+```bash
 ✓ Stock Finder completed
 ✓ Market Data completed
 ^C User interrupted
+💾 State saved at step 2
 
 # Resume anytime:
 python stateful_stock_agent.py --resume abc123-def456
 # Jumps straight to News Analyst (skips completed agents)
 ```
 
-**Differences from multi_agent_demo.py:**
+**Scenario 3: View all sessions**
+```bash
+python stateful_stock_agent.py --list
+
+📋 Available Checkpoints:
+🆔 998e2545-72e1-42c8-8902-dca4889443eb
+   Name: it-stocks-test
+   Status: completed
+   Step: 4/4
+   Last update: 2026-01-14T18:53:52
+
+🆔 caa2a98f-e1aa-4854-8317-1a83c36d7373
+   Name: fix-test-1
+   Status: completed
+   Step: 4/4
+   Last update: 2026-01-14T18:48:53
+```
+
+#### Differences from multi_agent_demo.py
 
 | Feature | multi_agent_demo.py | stateful_stock_agent.py |
 |---------|---------------------|-------------------------|
@@ -239,6 +338,50 @@ python stateful_stock_agent.py --resume abc123-def456
 | Error Recovery | Fail and restart | Resume from checkpoint |
 | CLI Interface | Fixed query in code | Flexible CLI args |
 | Session Management | None | UUID + friendly names |
+| Message Handling | Supervisor manages internally | Explicit LangChain object preservation |
+| Use Case | Quick demos | Production deployments |
+
+#### Why Use Stateful Agent?
+
+**Use stateful_stock_agent.py when:**
+- Running long-running analysis that might be interrupted
+- Need to track historical sessions
+- Want to recover from network/API failures gracefully
+- Building production systems with reliability requirements
+- Need to audit agent decisions step-by-step
+
+**Use multi_agent_demo.py when:**
+- Quick one-off stock analysis
+- Testing the system
+- Don't need persistence
+- Prefer simpler supervisor-based architecture
+
+#### Best Practices
+
+**Session Naming:**
+Use descriptive session names to track different analysis types:
+```bash
+python stateful_stock_agent.py --query "..." --name "pharma-jan-14"
+python stateful_stock_agent.py --query "..." --name "tech-swing-trading"
+python stateful_stock_agent.py --query "..." --name "banking-sector-analysis"
+```
+
+**Checkpoint Management:**
+- Regularly review and clean old checkpoints: `python stateful_stock_agent.py --list`
+- Keep successful analyses for historical reference
+- Delete failed checkpoints after fixing issues
+- Checkpoints are stored in `./checkpoints/` (excluded from git)
+
+**Error Handling:**
+- Always check the last checkpoint status before resuming
+- If an agent consistently fails, check SearXNG connectivity
+- Review the checkpoint JSON file for debugging: `cat ./checkpoints/{run_id}.json`
+
+**Performance Tips:**
+- Each agent execution takes 5-15 seconds depending on search complexity
+- Full workflow (4 agents) typically completes in 30-60 seconds
+- Network latency to SearXNG affects performance
+- Use `--list` to monitor session progress without running agents
 
 ## How It Works
 
@@ -333,6 +476,41 @@ python multi_agent_demo.py
 ```bash
 # Reinstall dependencies
 pip install -r requirements.txt --force-reinstall
+```
+
+### Stateful Agent Issues
+
+**Old checkpoints failing to resume:**
+If you have checkpoints created before January 14, 2026, they may contain incompatible message formats. Delete them and create fresh sessions:
+
+```bash
+# Remove old checkpoints
+rm ./checkpoints/*.json
+
+# Or delete specific checkpoint
+rm ./checkpoints/{run_id}.json
+
+# Start fresh
+python stateful_stock_agent.py --query "Your query here"
+```
+
+**tool_call_id errors (FIXED):**
+The `'tool_call_id'` error that occurred when agents passed messages between each other has been resolved. The fix ensures:
+- LangChain message objects maintain full structure during execution
+- Messages are only converted to dicts for JSON checkpoint storage
+- On resume, dicts are converted back to proper LangChain objects
+
+If you still see this error, ensure you're using the latest version of `stateful_stock_agent.py`.
+
+**Checkpoint directory permissions:**
+Ensure the script has write permissions to create the `./checkpoints/` directory:
+
+```bash
+# Check permissions
+ls -la ./checkpoints
+
+# Fix permissions (Unix/Linux)
+chmod 755 ./checkpoints
 ```
 
 ## Dependencies

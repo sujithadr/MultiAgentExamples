@@ -35,6 +35,7 @@ from dotenv import load_dotenv
 from langchain_mcp_adapters.client import MultiServerMCPClient
 from langgraph.prebuilt import create_react_agent
 from langchain.chat_models import init_chat_model
+from langchain_core.messages import convert_to_messages
 
 # Set console encoding to UTF-8 for Windows
 if sys.platform == "win32":
@@ -80,7 +81,7 @@ class AgentState(TypedDict):
     status: str                      # "running", "completed", "failed"
 
     # Messages (for debugging/history)
-    messages: list[dict]             # Full conversation history
+    messages: list                   # Full conversation history (LangChain objects or dicts)
 
 
 # ============================================================================
@@ -144,7 +145,12 @@ class CheckpointManager:
             raise FileNotFoundError(f"Checkpoint not found: {run_id}")
 
         with open(filepath, 'r', encoding='utf-8') as f:
-            return json.load(f)
+            state = json.load(f)
+
+        # Convert message dicts back to LangChain objects for resumption
+        state['messages'] = convert_to_messages(state['messages'])
+
+        return state
 
     def list_checkpoints(self) -> list[dict]:
         """
@@ -281,15 +287,8 @@ async def run_agent_with_checkpoint(
     state["completed_agents"].append(agent_name)
     state["current_step"] += 1
 
-    # Convert and extend messages (handle LangChain message objects)
-    for msg in result["messages"]:
-        if isinstance(msg, dict):
-            state["messages"].append(msg)
-        else:
-            state["messages"].append({
-                "role": getattr(msg, "type", "unknown"),
-                "content": str(getattr(msg, "content", ""))
-            })
+    # Update messages with result (keep LangChain objects intact)
+    state["messages"] = result["messages"]
 
     # Save checkpoint
     checkpoint_manager.save_checkpoint(state)
